@@ -1,28 +1,35 @@
 # -*- coding: utf-8 -*-
 """
-The main addon module
+Plugin of the Sportschau app: builds the Kodi listings
+
+Modes (url parameter 'mode'):
+    none        main menu (categories)
+    A           category (urlB64): subcategories and videos
+    B           subcategory (urlB64): videos
+    clearCache  delete the cache (button in the settings)
 
 SPDX-License-Identifier: MIT
-
 """
 from ckfw import utils as pyUtils
 from ckfw import kodiUi as KodiUI
 from ckfw.kodi import Kodi
 from . import dpSportschau as dps
 
-#
-
 
 class Main(Kodi):
+    """ The plugin: one instance per Kodi process (ckfw Singleton) """
 
     def __init__(self):
         super(Main, self).__init__()
         self.logger = self.createLogger('Main')
 
     def run(self):
-        #
+        """ Handles one plugin call according to the parameter 'mode' """
         mode = self.getParameters('mode')
         self.logger.info('Run Plugin with Parameters {}', self.getParameters())
+        if mode == 'clearCache':
+            self.clearCache()
+            return
         mmUI = KodiUI.KodiUI(self)
         if mode == 'A':
             href = self.getParameters('urlB64')
@@ -33,18 +40,24 @@ class Main(Kodi):
         else:
             self.genMenu(mmUI, dps.DpSportschau(self).getRoot())
 
+    def clearCache(self):
+        """ Delete the cache and tell the user (no listing: called by RunPlugin) """
+        dps.DpSportschau(self).clearCache()
+        self.executebuiltin(u'Notification({},{})'.format(self.localizeString(30011), self.localizeString(30012)))
+
     ##########
 
     def _folderUrl(self, pMode, pHref):
-        """ Plugin url of a folder, None (and a log line) without href """
+        """ Plugin url of a folder, None without href """
         if not pHref:
             return None
-        return pyUtils.build_url({
+        return self.generateUrl({
             'mode': pMode,
             'urlB64': pyUtils.b64encode(pHref)
             })
 
     def genMenu(self, pUI, pData):
+        """ A folder (mode A) for each category; categories without link are skipped """
         for element in pData:
             #
             self.logger.debug('genMenu {}', element)
@@ -60,12 +73,16 @@ class Main(Kodi):
         pUI.render()
 
     def genSub(self, pUI, pData):
+        """
+        Videos (type 'P') as playable items, the other entries as folders (mode B).
+        Entries with the same name are shown once (the first one).
+        """
         uData = pyUtils.makeDictUnique(pData)
         for element in uData:
             #
-            name = element['name']
+            name = element['name'] or ''
             if element.get('topTitle'):
-                name = "(" + element["topTitle"] + ") " + name
+                name = u'({}) {}'.format(element['topTitle'], name)
             if element['type'] == 'P':
                 pUI.addListItem(
                     pTitle=name,

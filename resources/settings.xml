@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<settings>
+	<category label="30000">
+		<setting id="cacheTime"  type="slider" label="30010" default="60" range="0,5,240" option="int"/>
+		<setting id="clearCache" type="action" label="30011" action="RunPlugin(plugin://plugin.video.sportschauApp/?mode=clearCache)"/>
+	</category>
+</settings>

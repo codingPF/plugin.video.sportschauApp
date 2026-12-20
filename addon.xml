@@ -15,19 +15,20 @@
     <extension point="xbmc.addon.metadata">
         <summary lang="de_DE">Sportschau App</summary>
         <summary lang="en_GB">Sportschau App</summary>
-        <description lang="de_DE">Inhalte aus der Sportschau</description>
+        <description lang="de_DE">Videos der Sportschau</description>
         <description lang="en_GB">Videos from Sportschau</description>
         <news>
 v1.1.0
 - Leia: videos of articles are shown again
 - video description instead of the page text
 - video with the highest resolution
-- cache in the addon profile, cleaned up daily
+- cache in the addon profile, cleared on the first use of a day
+- settings: cache time, button to clear the cache
 v1.0.0 - v1.0.4
 - build
-		</news>
+        </news>
         <platform>all</platform>
-        <language>de en</language>
+        <language>de</language>
         <license>MIT</license>
         <source>https://github.com/codingPF/plugin.video.sportschauApp</source>
         <email>j-doo@gmx.de</email>

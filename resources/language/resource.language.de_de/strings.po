@@ -16,6 +16,22 @@ msgstr ""
 "Language: de\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgctxt "#30000"
+msgid "General"
+msgstr "Allgemein"
+
 msgctxt "#30003"
 msgid "Progress"
 msgstr "Bearbeitung"
+
+msgctxt "#30010"
+msgid "Cache time (minutes, 0 = off)"
+msgstr "Cache-Zeit (Minuten, 0 = aus)"
+
+msgctxt "#30011"
+msgid "Clear cache"
+msgstr "Cache löschen"
+
+msgctxt "#30012"
+msgid "Cache cleared"
+msgstr "Cache gelöscht"
