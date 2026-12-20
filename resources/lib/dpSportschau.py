@@ -1,52 +1,86 @@
 # -*- coding: utf-8 -*-
 """
-The local SQlite database module
+Data provider for the Sportschau app api (menu, categories, videos)
+
 SPDX-License-Identifier: MIT
 """
 
 # pylint: disable=too-many-lines,line-too-long
 import json
-import time
-import hashlib
+import os
 import xml.etree.ElementTree as ET
+try:
+    from urllib.error import HTTPError
+except ImportError:  # Python 2
+    from urllib2 import HTTPError
 from ckfw import utils as pyUtils
 from ckfw import webResource as WebResource
+from ckfw.cache import Cache
+
+
+class CachedHttpError(Exception):
+    """ A url that failed with an http error before (cached for the cache time) """
+
 
 class DpSportschau(object):
     """
-    RefreshArdAudiothek
+    Loads and parses the Sportschau api
     """
+
+    CACHE_TIME = 3600
+    CACHE_DIR = 'cache'
+    NS = {'app': 'http://www.wdr.de/rss/1.0/modules/app/1.0/', 'mp': 'http://www.wdr.de/rss/1.0/modules/mp'}
 
     def __init__(self, pAddon):
         self._addon = pAddon
         self.logger = pAddon.createLogger('DpSportschau')
         self.abortHook = pAddon.getAbortHook()
-        self.profilePath = pAddon.getAddonDataPath()     
+        self.profilePath = pAddon.getAddonDataPath()
         self.kodiPG = pAddon.getProgressDialog()
-        self.starttime = time.time()
+        self._removeOldCache()
+        self.cache = Cache(cacheTime=self.CACHE_TIME, subdir=self.CACHE_DIR, baseDir=self.profilePath)
         #
-        self.apiUrlMenu = 'https://exporte.wdr.de/SportschauNextServer/menu';
+        self.apiUrlMenu = 'https://exporte.wdr.de/SportschauNextServer/menu'
         #
 
-    def _loadUrl(self, pUrl, pAge = 3600):
+    def _removeOldCache(self):
+        """ Version 1.0.x kept <md5>.cache files in the profile folder: delete them once """
+        if os.path.isdir(os.path.join(self.profilePath, self.CACHE_DIR)):
+            return
+        try:
+            names = os.listdir(self.profilePath)
+        except OSError:
+            return
+        for name in names:
+            if name.endswith('.cache'):
+                pyUtils.file_remove(os.path.join(self.profilePath, name))
+
+    def _loadUrl(self, pUrl, pAge=CACHE_TIME, pCacheHttpError=False):
+        """
+        The content of an url as text, from the cache if it is younger than pAge seconds.
+
+        Args:
+            pCacheHttpError(bool): remember a 4xx http error for pAge seconds
+                (CachedHttpError instead of a new request)
+        """
         self.logger.debug('load url {}', pUrl)
-        kkey = self.profilePath + hashlib.md5(pUrl.encode()).hexdigest() + ".cache"
-        if pyUtils.file_exists(kkey):
-            try:
-                self.logger.debug('cache read {} on {}', kkey, self.profilePath)
-                cData = pyUtils.loadJson(kkey)
-                if cData.get('cTime') + pAge > int(time.time()):
-                    self.logger.debug('cache read is valid')
-                    return pyUtils.b64decode(cData.get('data'))
-            except Exception as err:
-                self.logger.error('_loadUrl {}', err)
-        self.logger.debug('cache build {}', kkey)
-        dn = WebResource.WebResource(self._addon, pUrl)
-        dataString = dn.retrieveAsString()
-        cData = { 'cTime': int(time.time()) , 'url' : pUrl, 'data' : pyUtils.b64encode(dataString) }
-        pyUtils.saveJson(kkey, cData)
-        self.logger.debug('cache write {}', kkey)
-        return pyUtils.b64decode(cData.get('data'))
+        cached = self.cache.get(pUrl, pAge)
+        if isinstance(cached, dict):
+            if 'httpError' in cached:
+                raise CachedHttpError('HTTP Error {} (cached) for {}'.format(cached['httpError'], pUrl))
+            if 'data' in cached:
+                self.logger.debug('cache read is valid')
+                return cached['data']
+        try:
+            dataString = WebResource.WebResource(self._addon, pUrl).retrieveAsString()
+        except HTTPError as err:
+            if pCacheHttpError and 400 <= err.code < 500:
+                self.cache.set(pUrl, {'httpError': err.code})
+            raise
+        data = dataString.decode('utf-8')
+        self.cache.set(pUrl, {'data': data})
+        self.logger.debug('cache write {}', pUrl)
+        return data
 
     def getRoot(self):
         self.logger.debug('getRoot')
@@ -54,11 +88,11 @@ class DpSportschau(object):
         self.kodiPG.create()
         try:
             url = self.apiUrlMenu
-            self.logger.debug('url {}',url)
+            self.logger.debug('url {}', url)
             data = json.loads(self._loadUrl(url))
             rootItems = pyUtils.extractJsonValue(data, 'items')
             if rootItems:
-                categoryItems = pyUtils.extractJsonValue(rootItems, 1, 'items')
+                categoryItems = pyUtils.extractJsonValue(rootItems, 1, 'items') or []
                 for item in categoryItems:
                     rs.append(self._processItem(item))
         except Exception as err:
@@ -67,8 +101,7 @@ class DpSportschau(object):
             raise
         self.kodiPG.close()
         return rs
-        
-    
+
     def _processItem(self, pItem):
         rs = {
             'url': pyUtils.extractJsonValue(pItem, 'url'),
@@ -78,7 +111,6 @@ class DpSportschau(object):
             'type': pyUtils.extractJsonValue(pItem, '_links', 'target', 'type'),
             'href': pyUtils.extractJsonValue(pItem, '_links', 'target', 'href')
             }
-        #self.logger.debug('_processItem {}',rs)
         return rs
 
     def getSub(self, pUrl):
@@ -86,7 +118,7 @@ class DpSportschau(object):
         rs = []
         self.kodiPG.create(30003)
         try:
-            self.logger.debug('url {}',pUrl)
+            self.logger.debug('url {}', pUrl)
             data = json.loads(self._loadUrl(pUrl))
             subCategories = pyUtils.extractJsonValue(data, 'subCategories')
             if subCategories:
@@ -95,7 +127,7 @@ class DpSportschau(object):
             #
             items = pyUtils.extractJsonValue(data, 'items')
             rs += self._processItemsTeasters(items)
-            
+
         except Exception as err:
             self.logger.error('getSub {}', err)
             self.kodiPG.close()
@@ -106,10 +138,9 @@ class DpSportschau(object):
     def _processSubcategory(self, pItem):
         rs = {
             'name': pyUtils.extractJsonValue(pItem, 'title'),
-            'type': 'C',#pyUtils.extractJsonValue(pItem, 'type'),
+            'type': 'C',
             'href': pyUtils.extractJsonValue(pItem, 'href')
             }
-        #self.logger.debug('_processSubcategory {}',rs)
         return rs
 
     def _processTeaser(self, pItem):
@@ -120,55 +151,56 @@ class DpSportschau(object):
             'pubDate': (pyUtils.extractJsonValue(pItem, 'pubDate')/1000),
             'duration': int(pyUtils.extractJsonValue(pItem, 'app', 'duration')),
             'date': pyUtils.extractJsonValue(pItem, 'app', 'beitragszeit'),
-            'type': 'P', #pyUtils.extractJsonValue(pItem, 'dokumenttyp'),
+            'type': 'P',
             'description': pyUtils.extractJsonValue(pItem, 'description'),
             'image': pyUtils.extractJsonValue(pItem, 'image', 'images', 0, 'imageUrl'),
-            #'href': pyUtils.extractJsonValue(jsonVideoElement, 'streams', 0, 'media', 0, 'url')
             'href': self._extractVideo(jsonVideoElement)
             }
-        #self.logger.debug('_processTeaser {}',rs)
         return rs
+
+    @staticmethod
+    def _text(pTree, pPath):
+        """ Text of the first element at pPath, None if missing """
+        element = pTree.find(pPath, DpSportschau.NS)
+        return element.text if element is not None else None
 
     def _processTopMediaType(self, pItem):
         avLink = pyUtils.extractJsonValue(pItem, 'app', 'avlink')
-        # parse xml
-        tree = ET.ElementTree(ET.fromstring(self._loadUrl(avLink)))
-        ns = {'app' : 'http://www.wdr.de/rss/1.0/modules/app/1.0/' , 'mp' : 'http://www.wdr.de/rss/1.0/modules/mp' }
-        root = tree.getroot()
-        jsonVideoElement = json.loads(tree.find('.//item/app:playerMediaCollection', ns).text)
-        epoch = pyUtils.epoch_from_timestamp( tree.find('.//item/app:stand', ns).text, '%Y-%m-%dT%H:%M:%S %z')
-        description = tree.find('.//item/description') or tree.find('.//channel/description')
+        # bytes: Python 2 cannot parse text with non-ascii characters
+        tree = ET.ElementTree(ET.fromstring(self._loadUrl(avLink, pCacheHttpError=True).encode('utf-8')))
+        jsonVideoElement = json.loads(self._text(tree, './/item/app:playerMediaCollection'))
+        epoch = pyUtils.epoch_from_timestamp(self._text(tree, './/item/app:stand'), '%Y-%m-%dT%H:%M:%S %z')
+        description = self._text(tree, './/item/description')
+        if description is None:
+            description = self._text(tree, './/channel/description')
         rs = {
-            'name': tree.find('.//item/title').text,
+            'name': self._text(tree, './/item/title'),
             'pubDate': epoch,
-            'duration': int(tree.find('.//item/app:duration', ns).text),
+            'duration': int(self._text(tree, './/item/app:duration')),
             'date': epoch,
             'type': 'P',
-            'description': description.text,
-            'image': tree.find('.//item/mp:image/mp:data', ns).text,
-            #'href': pyUtils.extractJsonValue(jsonVideoElement, 'streams', 0, 'media', 0, 'url')
+            'description': description,
+            'image': self._text(tree, './/item/mp:image/mp:data'),
             'href': self._extractVideo(jsonVideoElement)
             }
-        #self.logger.debug('_processTopMediaType {}',rs)
         return rs
-    
+
     def getPage(self, pUrl):
         self.logger.debug('getPage')
         rs = []
         self.kodiPG.create()
         try:
-            self.logger.debug('url {}',pUrl)
+            self.logger.debug('url {}', pUrl)
             data = json.loads(self._loadUrl(pUrl))
             simpleMenu = pyUtils.extractJsonValue(data, 'content', 'item', 0, '_links', 'news', 'href')
             #
             if simpleMenu:
                 self.logger.debug('simpleMenu[0] url {}', simpleMenu)
                 data = json.loads(self._loadUrl(simpleMenu))
-                
+
             items = pyUtils.extractJsonValue(data, 'items')
             rs += self._processItemsTeasters(items)
-                                    
-            
+
         except Exception as err:
             self.logger.error('getPage {}', err)
             self.kodiPG.close()
@@ -180,18 +212,14 @@ class DpSportschau(object):
         rs = []
         topTitle = None
         if items:
-            #self.logger.debug('items')
             for item in items:
-                #self.logger.debug('item')
                 topTitle = pyUtils.extractJsonValue(item, 'title') or topTitle
                 teasers = pyUtils.extractJsonValue(item, 'teasers')
                 if teasers:
-                    #self.logger.debug('teasers')
                     for teaser in teasers:
                         dokumenttyp = pyUtils.extractJsonValue(teaser, 'dokumenttyp')
                         topMediaType = pyUtils.extractJsonValue(teaser, 'topMediaType')
                         mediaType = pyUtils.extractJsonValue(teaser, 'mediaCategory')
-                        #self.logger.debug('teaser title: {} dokumenttyp: {} topMediaType: {}', topTitle, dokumenttyp, topMediaType)
                         try:
                             if dokumenttyp == 'video' or mediaType == 'video':
                                 tData = self._processTeaser(teaser)
@@ -205,15 +233,17 @@ class DpSportschau(object):
                             self.logger.error('getPage _processTeaser / _processTopMediaType {}', err)
         return rs
 
-    def _extractVideo(self, pItem):
+    @staticmethod
+    def _extractVideo(pItem):
+        """ Url of the media with the highest resolution (the first one of equal ones) """
         urls = pyUtils.extractJsonValue(pItem, 'streams', 0, 'media')
-        byResolution = []
+        best = None
+        bestPx = -1
         for url in urls:
-            px = pyUtils.extractJsonValue(url, 'maxHResolutionPx') 
-            u = pyUtils.extractJsonValue(url, 'url')
-            byResolution.append({'px':px,'url':u})
-        
-        sortedUrls = sorted(byResolution, key=lambda x: tuple(sorted(x.keys())))
-        theOne = sortedUrls[0]['url']
-        #self.logger.debug('_extractVideo: {} of {}', theOne, sortedUrls)
-        return theOne
+            try:
+                px = int(pyUtils.extractJsonValue(url, 'maxHResolutionPx') or 0)
+            except (TypeError, ValueError):
+                px = 0
+            if px > bestPx:
+                best, bestPx = pyUtils.extractJsonValue(url, 'url'), px
+        return best

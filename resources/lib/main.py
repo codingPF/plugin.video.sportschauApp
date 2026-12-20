@@ -5,13 +5,9 @@ The main addon module
 SPDX-License-Identifier: MIT
 
 """
-import xbmcplugin
-import time
-import os
 from ckfw import utils as pyUtils
 from ckfw import kodiUi as KodiUI
 from ckfw.kodi import Kodi
-from ckfw import kodiProgressDialog as PG
 from . import dpSportschau as dps
 
 #
@@ -27,31 +23,35 @@ class Main(Kodi):
         #
         mode = self.getParameters('mode')
         self.logger.info('Run Plugin with Parameters {}', self.getParameters())
-        # if mode == 'organization':
+        mmUI = KodiUI.KodiUI(self)
         if mode == 'A':
-            mmUI = KodiUI.KodiUI(self)
             href = self.getParameters('urlB64')
             self.genSub(mmUI, dps.DpSportschau(self).getSub(pyUtils.b64decode(href)))
         elif mode == 'B':
-            mmUI = KodiUI.KodiUI(self)
             href = self.getParameters('urlB64')
             self.genSub(mmUI, dps.DpSportschau(self).getPage(pyUtils.b64decode(href)))
         else:
-            mmUI = KodiUI.KodiUI(self)
             self.genMenu(mmUI, dps.DpSportschau(self).getRoot())
-        
 
     ##########
-    
+
+    def _folderUrl(self, pMode, pHref):
+        """ Plugin url of a folder, None (and a log line) without href """
+        if not pHref:
+            return None
+        return pyUtils.build_url({
+            'mode': pMode,
+            'urlB64': pyUtils.b64encode(pHref)
+            })
+
     def genMenu(self, pUI, pData):
         for element in pData:
             #
-            self.logger.info('genMenu {}', element)
-            
-            targetUrl = pyUtils.build_url({
-                'mode': 'A',
-                'urlB64' : pyUtils.b64encode(element['href'])
-                })
+            self.logger.debug('genMenu {}', element)
+            targetUrl = self._folderUrl('A', element['href'])
+            if targetUrl is None:
+                self.logger.info('genMenu skipped (no href) {}', element['name'])
+                continue
             pUI.addDirectoryItem(
                 pTitle=element['name'],
                 pUrl=targetUrl
@@ -63,11 +63,10 @@ class Main(Kodi):
         uData = pyUtils.makeDictUnique(pData)
         for element in uData:
             #
-            #self.logger.info('genSub {}', element)
             name = element['name']
-            if "topTitle" in element and element["topTitle"] != None:
+            if element.get('topTitle'):
                 name = "(" + element["topTitle"] + ") " + name
-            if element['type'] == 'P' :
+            if element['type'] == 'P':
                 pUI.addListItem(
                     pTitle=name,
                     pUrl=element['href'],
@@ -77,18 +76,13 @@ class Main(Kodi):
                     pDuration=element['duration']
                 )
             else:
-                targetUrl = pyUtils.build_url({
-                    'mode': 'B',
-                    'urlB64' : pyUtils.b64encode(element['href'])
-                })
+                targetUrl = self._folderUrl('B', element['href'])
+                if targetUrl is None:
+                    self.logger.info('genSub skipped (no href) {}', name)
+                    continue
                 pUI.addDirectoryItem(
                     pTitle=name,
                     pUrl=targetUrl
                 )
-            
-            #def addDirectoryItem(self, pTitle, pUrl, pSortTitle = None, pIcon = None, pContextMenu = None):
-            #addListItem(self, pTitle, pUrl, pSortTitle = None, pPlot = None, pDuration = None, pAired = None, pIcon = None, pContextMenu = None, pPlayable = 'True', pFolder = False):
-
         #
         pUI.render()
-

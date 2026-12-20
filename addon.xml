@@ -13,10 +13,10 @@
         <provides>video</provides>
     </extension>
     <extension point="xbmc.addon.metadata">
-        <summary lang="de_DE">News App</summary>
-        <summary lang="en_GB">News App</summary>
+        <summary lang="de_DE">Sportschau App</summary>
+        <summary lang="en_GB">Sportschau App</summary>
         <description lang="de_DE">Inhalte aus der Sportschau</description>
-        <description lang="en_GB">News from Sportschau</description>
+        <description lang="en_GB">Videos from Sportschau</description>
         <news>
 v1.0.0 , v1.0.1, v1.0.2, v1.0.3, v1.0.4
 - build
@@ -25,7 +25,7 @@ v1.0.0 , v1.0.1, v1.0.2, v1.0.3, v1.0.4
         <language>de en</language>
         <license>MIT</license>
         <source>https://github.com/codingPF/plugin.video.sportschauApp</source>
-        <email>j-doo@gmx.d</email>
+        <email>j-doo@gmx.de</email>
         <assets>
             <icon>resources/icon.png</icon>
             <fanart>resources/fanart.jpg</fanart>
