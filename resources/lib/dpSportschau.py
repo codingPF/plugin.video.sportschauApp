@@ -224,7 +224,10 @@ class DpSportschau(object):
     def _processTeaser(self, pItem):
         """ A video teaser (video data in the json) as video dict """
         jsonVideoElement = pyUtils.json_loads(pyUtils.extractJsonValue(pItem, 'app', 'playerMediaCollection'))
-        pubDate = pyUtils.extractJsonValue(pItem, 'pubDate')  # milliseconds
+        # a livestream shows its start, pubDate is when the page was published
+        pubDate = pyUtils.extractJsonValue(pItem, 'livestreamstart')  # milliseconds
+        if not isinstance(pubDate, numbers.Real):
+            pubDate = pyUtils.extractJsonValue(pItem, 'pubDate')  # milliseconds
         rs = {
             'name': pyUtils.extractJsonValue(pItem, 'title'),
             'pubDate': pubDate / 1000 if isinstance(pubDate, numbers.Real) else None,
