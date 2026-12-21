@@ -4,7 +4,7 @@
     version="1.1.0"
     provider-name="codingPF">
     <requires>
-        <import addon="xbmc.python" version="3.0.0"/>
+        <import addon="xbmc.python" version="2.25.0"/>
         <import addon="script.module.ckfw" version="1.1.0"/>
     </requires>
     <extension
