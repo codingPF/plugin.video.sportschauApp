@@ -13,7 +13,7 @@ import numbers
 import os
 from ckfw import utils as pyUtils
 from ckfw.cache import Cache, Store
-from ckfw.webResource import CachedHttpError, Loader
+from ckfw.webResource import CachedHttpError, HTTPError, Loader
 
 
 class DpSportschau(object):
@@ -214,6 +214,9 @@ class DpSportschau(object):
                             rs.append(tData)
                         except CachedHttpError as err:
                             self.logger.debug('_processTeasers skipped {}', err)
+                        except HTTPError as err:
+                            # e.g. 404: the video was removed by the station, the list is still fine
+                            self.logger.warning('_processTeasers skipped {} {}', err, pyUtils.extractJsonValue(teaser, 'app', 'avlink'))
                         except Exception as err:
                             self.logger.error('_processTeasers {}', err)
         return rs
