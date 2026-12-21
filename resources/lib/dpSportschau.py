@@ -12,12 +12,8 @@ import datetime
 import numbers
 import os
 from ckfw import utils as pyUtils
-from ckfw import webResource as WebResource
 from ckfw.cache import Cache, Store
-
-
-class CachedHttpError(Exception):
-    """ A url that failed with an http error before (cached for the cache time) """
+from ckfw.webResource import CachedHttpError, Loader
 
 
 class DpSportschau(object):
@@ -53,6 +49,8 @@ class DpSportschau(object):
         self.cache = Cache(cacheTime=self.cacheTime, subdir=self.CACHE_DIR, baseDir=self.profilePath,
                            autoCleanup=False)
         self._clearCacheOnNewDay()
+        # cache time 0: load always, keep nothing
+        self.loader = Loader(pAddon, self.cache if self.cacheTime > 0 else None, pAge=self.cacheTime)
         #
         self.apiUrlMenu = 'https://exporte.wdr.de/SportschauNextServer/menu'
         #
@@ -94,46 +92,6 @@ class DpSportschau(object):
         self.cache.clearAll()
         self.logger.info('cache cleared')
 
-    def _loadUrl(self, pUrl, pAge=None, pCacheHttpError=False):
-        """
-        The content of an url as text, from the cache if it is younger than pAge seconds.
-
-        Args:
-            pUrl(str): the url
-
-            pAge(int, optional): maximum age of a cached answer in seconds.
-                Default: the cache time of the settings; 0 loads always
-
-            pCacheHttpError(bool): remember a 4xx http error for pAge seconds
-                (CachedHttpError instead of a new request)
-
-        Raises:
-            CachedHttpError: the url failed before (pCacheHttpError)
-
-            HTTPError, URLError: on network errors
-        """
-        age = self.cacheTime if pAge is None else pAge
-        self.logger.debug('load url {}', pUrl)
-        if age > 0:
-            cached = self.cache.get(pUrl, age)
-            if isinstance(cached, dict):
-                if 'httpError' in cached:
-                    raise CachedHttpError('HTTP Error {} (cached) for {}'.format(cached['httpError'], pUrl))
-                if 'data' in cached:
-                    self.logger.debug('cache read is valid')
-                    return cached['data']
-        try:
-            dataString = WebResource.WebResource(self._addon, pUrl).retrieveAsString()
-        except WebResource.HTTPError as err:
-            if pCacheHttpError and 400 <= err.code < 500 and self.cacheTime > 0:
-                self.cache.set(pUrl, {'httpError': err.code})
-            raise
-        data = dataString.decode('utf-8')
-        if self.cacheTime > 0:
-            self.cache.set(pUrl, {'data': data})
-            self.logger.debug('cache write {}', pUrl)
-        return data
-
     ## pages
 
     def getRoot(self):
@@ -144,7 +102,7 @@ class DpSportschau(object):
         try:
             url = self.apiUrlMenu
             self.logger.debug('url {}', url)
-            data = pyUtils.json_loads(self._loadUrl(url))
+            data = self.loader.loadJson(url)
             rootItems = pyUtils.extractJsonValue(data, 'items')
             if rootItems:
                 # items[0] is the start page, items[1] holds the categories
@@ -177,7 +135,7 @@ class DpSportschau(object):
         self.kodiPG.create(30003)
         try:
             self.logger.debug('url {}', pUrl)
-            data = pyUtils.json_loads(self._loadUrl(pUrl))
+            data = self.loader.loadJson(pUrl)
             subCategories = pyUtils.extractJsonValue(data, 'subCategories')
             if subCategories:
                 for item in subCategories:
@@ -208,12 +166,12 @@ class DpSportschau(object):
         self.kodiPG.create()
         try:
             self.logger.debug('url {}', pUrl)
-            data = pyUtils.json_loads(self._loadUrl(pUrl))
+            data = self.loader.loadJson(pUrl)
             simpleMenu = pyUtils.extractJsonValue(data, 'content', 'item', 0, '_links', 'news', 'href')
             #
             if simpleMenu:
                 self.logger.debug('simpleMenu[0] url {}', simpleMenu)
-                data = pyUtils.json_loads(self._loadUrl(simpleMenu))
+                data = self.loader.loadJson(simpleMenu)
 
             items = pyUtils.extractJsonValue(data, 'items')
             rs += self._processTeasers(items)
@@ -279,7 +237,7 @@ class DpSportschau(object):
     def _processTopMediaType(self, pItem):
         """ An article with a video (teaser with app.avlink to a rss xml) as video dict """
         avLink = pyUtils.extractJsonValue(pItem, 'app', 'avlink')
-        tree = pyUtils.xml_fromstring(self._loadUrl(avLink, pCacheHttpError=True))
+        tree = pyUtils.xml_fromstring(self.loader.loadText(avLink, pCacheHttpError=True))
         jsonVideoElement = pyUtils.json_loads(self._text(tree, './/item/app:playerMediaCollection'))
         # app:stand e.g. '2026-12-17T16:25:36 +0100'
         epoch = pyUtils.epoch_or_none(self._text(tree, './/item/app:stand'), '%Y-%m-%dT%H:%M:%S %z')
