@@ -24,6 +24,9 @@ v1.1.0
 - video with the highest resolution
 - cache in the addon profile, cleared on the first use of a day
 - settings: cache time, button to clear the cache
+- download of videos (context menu)
+- livestreams show their start time
+- air date with time
 v1.0.0 - v1.0.4
 - build
         </news>
