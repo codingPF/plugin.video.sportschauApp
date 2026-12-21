@@ -43,7 +43,7 @@ class Main(Kodi):
     def clearCache(self):
         """ Delete the cache and tell the user (no listing: called by RunPlugin) """
         dps.DpSportschau(self).clearCache()
-        self.executebuiltin(u'Notification({},{})'.format(self.localizeString(30011), self.localizeString(30012)))
+        self.showNotification(30012, 30011)
 
     ##########
 

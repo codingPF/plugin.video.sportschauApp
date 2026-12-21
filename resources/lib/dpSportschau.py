@@ -9,14 +9,8 @@ SPDX-License-Identifier: MIT
 """
 
 import datetime
-import json
 import numbers
 import os
-import xml.etree.ElementTree as ET
-try:
-    from urllib.error import HTTPError
-except ImportError:  # Python 2
-    from urllib2 import HTTPError
 from ckfw import utils as pyUtils
 from ckfw import webResource as WebResource
 from ckfw.cache import Cache, Store
@@ -68,9 +62,8 @@ class DpSportschau(object):
     def _cacheTimeSetting(self):
         """ Cache time of the settings in seconds (minutes there); 0: no cache """
         value = self._addon.getSetting(self.CACHE_SETTING, self.DEFAULT_CACHE_MINUTES)
-        try:
-            minutes = int(float(value))
-        except (TypeError, ValueError):
+        minutes = pyUtils.int_or_none(value)
+        if minutes is None:
             self.logger.error('invalid cache time {!r}, using {} minutes', value, self.DEFAULT_CACHE_MINUTES)
             minutes = self.DEFAULT_CACHE_MINUTES
         return max(0, minutes) * 60
@@ -89,7 +82,7 @@ class DpSportschau(object):
 
     def _clearCacheOnNewDay(self):
         """ The first call of a day (local date) clears the whole cache """
-        today = pyUtils.py2_decode(datetime.date.today().isoformat())
+        today = datetime.date.today().isoformat()
         store = Store(baseDir=self.profilePath)
         if store.get(self.CLEARED_ON_KEY) == today:
             return
@@ -131,7 +124,7 @@ class DpSportschau(object):
                     return cached['data']
         try:
             dataString = WebResource.WebResource(self._addon, pUrl).retrieveAsString()
-        except HTTPError as err:
+        except WebResource.HTTPError as err:
             if pCacheHttpError and 400 <= err.code < 500 and self.cacheTime > 0:
                 self.cache.set(pUrl, {'httpError': err.code})
             raise
@@ -151,7 +144,7 @@ class DpSportschau(object):
         try:
             url = self.apiUrlMenu
             self.logger.debug('url {}', url)
-            data = json.loads(self._loadUrl(url))
+            data = pyUtils.json_loads(self._loadUrl(url))
             rootItems = pyUtils.extractJsonValue(data, 'items')
             if rootItems:
                 # items[0] is the start page, items[1] holds the categories
@@ -184,7 +177,7 @@ class DpSportschau(object):
         self.kodiPG.create(30003)
         try:
             self.logger.debug('url {}', pUrl)
-            data = json.loads(self._loadUrl(pUrl))
+            data = pyUtils.json_loads(self._loadUrl(pUrl))
             subCategories = pyUtils.extractJsonValue(data, 'subCategories')
             if subCategories:
                 for item in subCategories:
@@ -215,12 +208,12 @@ class DpSportschau(object):
         self.kodiPG.create()
         try:
             self.logger.debug('url {}', pUrl)
-            data = json.loads(self._loadUrl(pUrl))
+            data = pyUtils.json_loads(self._loadUrl(pUrl))
             simpleMenu = pyUtils.extractJsonValue(data, 'content', 'item', 0, '_links', 'news', 'href')
             #
             if simpleMenu:
                 self.logger.debug('simpleMenu[0] url {}', simpleMenu)
-                data = json.loads(self._loadUrl(simpleMenu))
+                data = pyUtils.json_loads(self._loadUrl(simpleMenu))
 
             items = pyUtils.extractJsonValue(data, 'items')
             rs += self._processTeasers(items)
@@ -269,12 +262,12 @@ class DpSportschau(object):
 
     def _processTeaser(self, pItem):
         """ A video teaser (video data in the json) as video dict """
-        jsonVideoElement = json.loads(pyUtils.extractJsonValue(pItem, 'app', 'playerMediaCollection'))
+        jsonVideoElement = pyUtils.json_loads(pyUtils.extractJsonValue(pItem, 'app', 'playerMediaCollection'))
         pubDate = pyUtils.extractJsonValue(pItem, 'pubDate')  # milliseconds
         rs = {
             'name': pyUtils.extractJsonValue(pItem, 'title'),
             'pubDate': pubDate / 1000 if isinstance(pubDate, numbers.Real) else None,
-            'duration': self._int(pyUtils.extractJsonValue(pItem, 'app', 'duration')),
+            'duration': pyUtils.int_or_none(pyUtils.extractJsonValue(pItem, 'app', 'duration')),
             'date': pyUtils.extractJsonValue(pItem, 'app', 'beitragszeit'),
             'type': 'P',
             'description': pyUtils.extractJsonValue(pItem, 'description'),
@@ -286,17 +279,17 @@ class DpSportschau(object):
     def _processTopMediaType(self, pItem):
         """ An article with a video (teaser with app.avlink to a rss xml) as video dict """
         avLink = pyUtils.extractJsonValue(pItem, 'app', 'avlink')
-        # bytes: Python 2 cannot parse text with non-ascii characters
-        tree = ET.ElementTree(ET.fromstring(self._loadUrl(avLink, pCacheHttpError=True).encode('utf-8')))
-        jsonVideoElement = json.loads(self._text(tree, './/item/app:playerMediaCollection'))
-        epoch = self._epoch(self._text(tree, './/item/app:stand'))
+        tree = pyUtils.xml_fromstring(self._loadUrl(avLink, pCacheHttpError=True))
+        jsonVideoElement = pyUtils.json_loads(self._text(tree, './/item/app:playerMediaCollection'))
+        # app:stand e.g. '2026-12-17T16:25:36 +0100'
+        epoch = pyUtils.epoch_or_none(self._text(tree, './/item/app:stand'), '%Y-%m-%dT%H:%M:%S %z')
         description = self._text(tree, './/item/description')
         if description is None:
             description = self._text(tree, './/channel/description')
         rs = {
             'name': self._text(tree, './/item/title'),
             'pubDate': epoch,
-            'duration': self._int(self._text(tree, './/item/app:duration')),
+            'duration': pyUtils.int_or_none(self._text(tree, './/item/app:duration')),
             'date': epoch,
             'type': 'P',
             'description': description,
@@ -310,22 +303,6 @@ class DpSportschau(object):
         """ Text of the first element at pPath, None if missing """
         element = pTree.find(pPath, DpSportschau.NS)
         return element.text if element is not None else None
-
-    @staticmethod
-    def _int(pValue):
-        """ A number (or number as text) as int, None if missing or invalid """
-        try:
-            return int(float(pValue))
-        except (TypeError, ValueError):
-            return None
-
-    @staticmethod
-    def _epoch(pStand):
-        """ app:stand ('2026-12-17T16:25:36 +0100') as epoch seconds, None if missing or invalid """
-        try:
-            return pyUtils.epoch_from_timestamp(pStand, '%Y-%m-%dT%H:%M:%S %z')
-        except (AttributeError, TypeError, ValueError):
-            return None
 
     @staticmethod
     def _extractVideo(pItem):
