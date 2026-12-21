@@ -3,5 +3,6 @@
 	<category label="30000">
 		<setting id="cacheTime"  type="slider" label="30010" default="60" range="0,5,240" option="int"/>
 		<setting id="clearCache" type="action" label="30011" action="RunPlugin(plugin://plugin.video.sportschauApp/?mode=clearCache)"/>
+		<setting id="downloadPath" type="folder" label="30013" source="auto" option="writeable"/>
 	</category>
 </settings>

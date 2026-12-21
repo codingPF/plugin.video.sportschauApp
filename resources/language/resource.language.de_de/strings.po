@@ -35,3 +35,7 @@ msgstr "Cache löschen"
 msgctxt "#30012"
 msgid "Cache cleared"
 msgstr "Cache gelöscht"
+
+msgctxt "#30013"
+msgid "Download folder"
+msgstr "Download-Ordner"

@@ -7,6 +7,7 @@ Modes (url parameter 'mode'):
     A           category (urlB64): subcategories and videos
     B           subcategory (urlB64): videos
     clearCache  delete the cache (button in the settings)
+    download    load a video into the download folder (context menu)
 
 SPDX-License-Identifier: MIT
 """
@@ -29,6 +30,9 @@ class Main(Kodi):
         self.logger.info('Run Plugin with Parameters {}', self.getParameters())
         if mode == 'clearCache':
             self.clearCache()
+            return
+        if mode == self.DOWNLOAD_MODE:
+            self.runDownload()
             return
         mmUI = KodiUI.KodiUI(self)
         if mode == 'A':
@@ -90,7 +94,8 @@ class Main(Kodi):
                     pPlot=element['description'],
                     pIcon=element['image'],
                     pAired=element['pubDate'],
-                    pDuration=element['duration']
+                    pDuration=element['duration'],
+                    pContextMenu=self.downloadContextMenu(element['name'], element['href'])
                 )
             else:
                 targetUrl = self._folderUrl('B', element['href'])
